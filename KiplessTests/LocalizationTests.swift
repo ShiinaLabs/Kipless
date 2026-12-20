@@ -20,6 +20,8 @@ final class LocalizationTests: XCTestCase {
             LocalizedStringResource.permissionClosedLidApprovalMessage.key,
             LocalizedStringResource.permissionClosedLidApprovalOpenSettings.key,
             LocalizedStringResource.permissionClosedLidApprovalTitle.key,
+            LocalizedStringResource.permissionClosedLidReadyMessage.key,
+            LocalizedStringResource.permissionClosedLidReadyTitle.key,
             LocalizedStringResource.permissionClosedLidErrorConnectionInvalidated.key,
             LocalizedStringResource.permissionClosedLidErrorConnectionUnavailable.key,
             LocalizedStringResource.permissionClosedLidErrorHelperInterface.key,

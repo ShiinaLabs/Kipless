@@ -191,6 +191,32 @@ final class PrivilegedHelperClientTests: XCTestCase {
 
         wait(for: [finished], timeout: 0.5)
     }
+
+    @MainActor
+    func testClosedLidHelperStatusServiceReflectsEnabledAndRefreshes() {
+        let statusBox = HelperStatusBox(.requiresApproval)
+        let service = ClosedLidHelperStatusService(statusProvider: { statusBox.value })
+
+        XCTAssertFalse(service.isReady)
+        XCTAssertEqual(service.status, .requiresApproval)
+
+        statusBox.value = .enabled
+        service.refresh()
+
+        XCTAssertTrue(service.isReady)
+        XCTAssertEqual(service.status, .enabled)
+
+        statusBox.value = .notRegistered
+        service.refresh()
+
+        XCTAssertFalse(service.isReady)
+        XCTAssertEqual(service.status, .notRegistered)
+    }
+}
+
+private final class HelperStatusBox: @unchecked Sendable {
+    var value: SMAppService.Status
+    init(_ value: SMAppService.Status) { self.value = value }
 }
 
 private final class ClientBox: @unchecked Sendable {

@@ -31,6 +31,14 @@ enum SettingsCopy {
     static var closedLidApprovalMessage: String {
         String(localized: LocalizedStringResource.permissionClosedLidApprovalMessage)
     }
+
+    static var closedLidReadyTitle: String {
+        String(localized: LocalizedStringResource.permissionClosedLidReadyTitle)
+    }
+
+    static var closedLidReadyMessage: String {
+        String(localized: LocalizedStringResource.permissionClosedLidReadyMessage)
+    }
 #endif
 }
 
@@ -115,6 +123,7 @@ struct SettingsContentView: View {
     private var showsMenuBarCountdown = MenuBarCountdownPreference.defaultValue
 #if !KIPLESS_APP_STORE
     @State private var updater = UpdaterService.shared
+    @State private var closedLidHelperStatus = ClosedLidHelperStatusService()
 #endif
 
     var body: some View {
@@ -146,7 +155,19 @@ struct SettingsContentView: View {
             }
         }
         .padding(28)
-        .onAppear { launchAtLogin.refresh() }
+        .onAppear { refreshServiceStatuses() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in
+            refreshServiceStatuses()
+        }
+    }
+
+    private func refreshServiceStatuses() {
+        launchAtLogin.refresh()
+#if !KIPLESS_APP_STORE
+        closedLidHelperStatus.refresh()
+#endif
     }
 
     private var generalSection: some View {
@@ -310,34 +331,39 @@ struct SettingsContentView: View {
 
 #if !KIPLESS_APP_STORE
     private var closedLidSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "lock.shield.fill")
+        let isReady = closedLidHelperStatus.isReady
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: isReady ? .center : .top, spacing: 12) {
+                Image(systemName: isReady ? "checkmark.shield.fill" : "lock.shield.fill")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isReady ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                     .frame(width: 32, height: 32)
                     .background(
-                        Color.primary.opacity(0.07),
+                        isReady ? Color.green.opacity(0.14) : Color.primary.opacity(0.07),
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                     )
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(SettingsCopy.closedLidApprovalTitle)
+                VStack(alignment: .leading, spacing: isReady ? 3 : 4) {
+                    Text(isReady ? SettingsCopy.closedLidReadyTitle : SettingsCopy.closedLidApprovalTitle)
                         .font(.system(size: 13, weight: .medium))
 
-                    Text(SettingsCopy.closedLidApprovalMessage)
+                    Text(isReady ? SettingsCopy.closedLidReadyMessage : SettingsCopy.closedLidApprovalMessage)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Button(LocalizedStringResource.permissionClosedLidApprovalOpenSettings) {
-                KiplessLoginItemsOpener.openLoginItems()
+            if !isReady {
+                Button(LocalizedStringResource.permissionClosedLidApprovalOpenSettings) {
+                    KiplessLoginItemsOpener.openLoginItems()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(
             Color.primary.opacity(0.045),

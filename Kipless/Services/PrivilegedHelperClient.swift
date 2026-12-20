@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import ServiceManagement
 
 enum PrivilegedHelperClientError: LocalizedError, Sendable {
@@ -434,6 +435,32 @@ extension PrivilegedHelperClient: LidSleepOverrideClient {
 
     func releaseLidSleepOverride() async throws {
         try await disableSleepOverride()
+    }
+}
+
+/// Observes the registration status of the embedded Closed Lid helper so
+/// Settings can report whether Closed Lid mode is already configured.
+@Observable
+@MainActor
+final class ClosedLidHelperStatusService {
+    nonisolated private static let daemonPlistName = "com.kaoru.kipless.lidsleep.plist"
+
+    private let statusProvider: @Sendable () -> SMAppService.Status
+    private(set) var status: SMAppService.Status
+
+    init(
+        statusProvider: @escaping @Sendable () -> SMAppService.Status = {
+            SMAppService.daemon(plistName: ClosedLidHelperStatusService.daemonPlistName).status
+        }
+    ) {
+        self.statusProvider = statusProvider
+        self.status = statusProvider()
+    }
+
+    var isReady: Bool { status == .enabled }
+
+    func refresh() {
+        status = statusProvider()
     }
 }
 
