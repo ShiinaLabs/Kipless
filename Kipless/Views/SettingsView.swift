@@ -164,10 +164,19 @@ struct SettingsContentView: View {
     }
 
     private func refreshServiceStatuses() {
+        let previousLaunchStatus = launchAtLogin.status
         launchAtLogin.refresh()
+        var statusChanged = launchAtLogin.status != previousLaunchStatus
+
 #if !KIPLESS_APP_STORE
+        let previousClosedLidStatus = closedLidHelperStatus.status
         closedLidHelperStatus.refresh()
+        statusChanged = statusChanged || closedLidHelperStatus.status != previousClosedLidStatus
 #endif
+
+        if statusChanged {
+            KiplessSettingsOpener.refreshWindowHeight()
+        }
     }
 
     private var generalSection: some View {

@@ -25,6 +25,11 @@ enum KiplessSettingsOpener {
     static func open() {
         KiplessSettingsWindowController.shared.show()
     }
+
+    @MainActor
+    static func refreshWindowHeight() {
+        KiplessSettingsWindowController.shared.refreshHeight()
+    }
 }
 
 #if !KIPLESS_APP_STORE
@@ -469,6 +474,7 @@ private final class KiplessSettingsWindowController: NSWindowController, NSWindo
         guard let window else { return }
 
         AppActivation.begin()
+        refreshHeight()
 
         if !window.isVisible {
             window.center()
@@ -476,6 +482,31 @@ private final class KiplessSettingsWindowController: NSWindowController, NSWindo
 
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
+    }
+
+    /// Re-measures the cards and adjusts the window height while keeping its
+    /// top edge anchored, so status transitions (such as Closed Lid approval
+    /// removing the action button) do not leave stale empty space.
+    func refreshHeight() {
+        guard let window else { return }
+
+        let visibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
+        let height = SettingsWindowSizing.height(visibleScreenHeight: visibleHeight)
+        let currentSize = window.contentRect(forFrameRect: window.frame).size
+        guard abs(currentSize.height - height) > 0.5 else { return }
+
+        let topY = window.frame.maxY
+        var newFrame = window.frameRect(
+            forContentRect: NSRect(
+                x: 0,
+                y: 0,
+                width: SettingsWindowSizing.width,
+                height: height
+            )
+        )
+        newFrame.origin.x = window.frame.origin.x
+        newFrame.origin.y = topY - newFrame.height
+        window.setFrame(newFrame, display: true, animate: window.isVisible)
     }
 
     func windowWillClose(_ notification: Notification) {
