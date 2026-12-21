@@ -50,16 +50,31 @@ jobs:
             echo "Invalid version: $VERSION" >&2
             exit 1
           fi
+          # Direct and App Store releases use one project build-number sequence.
+          # In Xcode Cloud, the delivered build must match this project value.
+          set -o pipefail
+          release_settings() {
+            xcodebuild -project Kipless.xcodeproj -target "$1" -configuration Release -showBuildSettings -json \
+              | jq -er --arg target "$1" '.[] | select(.target == $target) | .buildSettings | [.MARKETING_VERSION, .CURRENT_PROJECT_VERSION] | @tsv'
+          }
+          DIRECT="$(release_settings Kipless)"
+          STORE="$(release_settings KiplessAppStore)"
+          IFS=$'\t' read -r PROJECT_VERSION BUILD <<< "$DIRECT"
+          if [[ "$DIRECT" != "$STORE" || "$PROJECT_VERSION" != "$VERSION" || ! "$BUILD" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Release $VERSION must match both project targets (direct: $DIRECT, App Store: $STORE)." >&2
+            exit 1
+          fi
           {
             printf 'version=%s\n' "$VERSION"
             printf 'tag=v%s\n' "$VERSION"
-            printf 'build=%s\n' "$GITHUB_RUN_NUMBER"
+            printf 'build=%s\n' "$BUILD"
           } >> "$GITHUB_OUTPUT"
 
       - name: Check the tag is newer than the last release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build }}
         run: |
           # Two reasons this is a hard stop. Sparkle decides what to offer by
           # comparing versions, and the feed below hangs off "the latest
@@ -74,6 +89,15 @@ jobs:
           NEWEST="$(printf '%s\n%s\n' "${LATEST#v}" "$VERSION" | sort -V | tail -1)"
           if [ "$NEWEST" != "$VERSION" ]; then
             echo "Refusing to publish $VERSION: $LATEST is newer." >&2
+            exit 1
+          fi
+
+          # Sparkle compares these build numbers, not the GitHub run number.
+          set -o pipefail
+          PREVIOUS_BUILD="$(gh release download "$LATEST" --pattern appcast.xml --output - \
+            | xmllint --xpath 'string((//*[local-name()="version"])[1])' -)"
+          if ! [[ "$PREVIOUS_BUILD" =~ ^[1-9][0-9]*$ ]] || (( BUILD <= PREVIOUS_BUILD )); then
+            echo "Build $BUILD must be greater than $LATEST build $PREVIOUS_BUILD." >&2
             exit 1
           fi
 
