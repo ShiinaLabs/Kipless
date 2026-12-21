@@ -2669,16 +2669,66 @@
     "settings.about.support": {
       "extractionState": "manual",
       "localizations": {
-        "en": { "stringUnit": { "state": "translated", "value": "Support" } },
-        "zh-Hans": { "stringUnit": { "state": "translated", "value": "支持" } },
-        "ja": { "stringUnit": { "state": "translated", "value": "サポート" } },
-        "ko": { "stringUnit": { "state": "translated", "value": "지원" } },
-        "zh-Hant": { "stringUnit": { "state": "translated", "value": "支援" } },
-        "de": { "stringUnit": { "state": "translated", "value": "Support" } },
-        "fr": { "stringUnit": { "state": "translated", "value": "Assistance" } },
-        "es": { "stringUnit": { "state": "translated", "value": "Soporte" } },
-        "it": { "stringUnit": { "state": "translated", "value": "Supporto" } },
-        "pt-BR": { "stringUnit": { "state": "translated", "value": "Suporte" } }
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サポート"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지원"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assistance"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soporte"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supporto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suporte"
+          }
+        }
       }
     },
     "settings.about.version": {
@@ -4113,6 +4163,136 @@
     },
     "∞": {
       "shouldTranslate": false
+    },
+    "permission.closedLid.ready.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Closed Lid Ready"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合盖模式已就绪"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上蓋模式已就緒"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラムシェルモード利用可能"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "덮개 닫기 모드 준비됨"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deckel-zu-Modus bereit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode capot fermé prêt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo tapa cerrada listo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modalità coperchio chiuso pronta"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo tampa fechada pronto"
+          }
+        }
+      }
+    },
+    "permission.closedLid.ready.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kipless’s background helper is allowed in Login Items. Closed Lid mode is ready to use."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在登录项中允许 Kipless 后台辅助程序，合盖模式已配置成功，可直接使用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已在登入項目中允許 Kipless 背景輔助程式，上蓋模式已設定完成，可直接使用。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ログイン項目で Kipless のバックグラウンドヘルパーが許可されています。クラムシェルモードをそのまま使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인 항목에서 Kipless 백그라운드 도우미가 허용되었습니다. 덮개 닫기 모드를 바로 사용할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Hintergrund-Helfer von Kipless ist in den Anmeldeobjekten erlaubt. Der Deckel-zu-Modus ist einsatzbereit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’utilitaire d’arrière-plan de Kipless est autorisé dans Ouverture. Le mode capot fermé est prêt à l’emploi."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El asistente en segundo plano de Kipless está permitido en Ítems de inicio. El modo tapa cerrada está listo para usar."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’helper in background di Kipless è consentito negli Elementi login. La modalità coperchio chiuso è pronta all’uso."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O auxiliar em segundo plano do Kipless está permitido em Itens de Início. O modo tampa fechada está pronto para uso."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
