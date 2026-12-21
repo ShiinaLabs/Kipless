@@ -63,6 +63,8 @@
 		A50100010000000000000020 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A50100020000000000000020 /* PrivacyInfo.xcprivacy */; };
 		BD42852EC0E971CEE47306F2 /* WakeDuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFA91F4653F2590331B6EF11 /* WakeDuration.swift */; };
 		C109EE05E8C26666E1D00444 /* SleepOverrideController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41EC8B64F19F5F39E1BAD7A1 /* SleepOverrideController.swift */; };
+		C1D000020000000000000001 /* ClosedLidDisplayController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D000010000000000000001 /* ClosedLidDisplayController.swift */; };
+		C1D000020000000000000002 /* ClosedLidDisplayControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1D000010000000000000002 /* ClosedLidDisplayControllerTests.swift */; };
 		C31762A438B4B3FDD269F30D /* KiplessSleepHelperProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14D770C6B3920540847106C4 /* KiplessSleepHelperProtocol.swift */; };
 		C8C8766DED80325841E14EDB /* WakeSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B56A83672794BA412E1DEBEF /* WakeSessionTests.swift */; };
 		C93DDAAB08C6D414327C92FA /* WakeMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C87C413DC4EA7DF709DA43 /* WakeMode.swift */; };
@@ -159,6 +161,8 @@
 		B4C87C413DC4EA7DF709DA43 /* WakeMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeMode.swift; sourceTree = "<group>"; };
 		B56A83672794BA412E1DEBEF /* WakeSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WakeSessionTests.swift; sourceTree = "<group>"; };
 		BFB4B62AE7D63EA0B001F58C /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		C1D000010000000000000001 /* ClosedLidDisplayController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClosedLidDisplayController.swift; sourceTree = "<group>"; };
+		C1D000010000000000000002 /* ClosedLidDisplayControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClosedLidDisplayControllerTests.swift; sourceTree = "<group>"; };
 		C9699BE011459EA1088B3C1E /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		D813C0DC12A3E62CAA6B887A /* KiplessLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KiplessLayoutTests.swift; sourceTree = "<group>"; };
 		D87F788FB81C8C2BAB947607 /* SleepOverrideControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepOverrideControllerTests.swift; sourceTree = "<group>"; };
@@ -243,6 +247,7 @@
 			isa = PBXGroup;
 			children = (
 				7B498BC70EEA95E8FD6C97CC /* AppActivation.swift */,
+				C1D000010000000000000001 /* ClosedLidDisplayController.swift */,
 				DABF158590AE246CCD46E238 /* LaunchAtLoginService.swift */,
 				FF2FC7682A09760357363FEA /* PMSetSleepOverrideDriver.swift */,
 				F9D4DBD90690CE7939CE2163 /* PowerAssertionDriver.swift */,
@@ -275,6 +280,7 @@
 		952BA4ACF3D09F3392981F38 /* KiplessTests */ = {
 			isa = PBXGroup;
 			children = (
+				C1D000010000000000000002 /* ClosedLidDisplayControllerTests.swift */,
 				D813C0DC12A3E62CAA6B887A /* KiplessLayoutTests.swift */,
 				7AAA321D74B4F5D927C1DD52 /* LidAwakeIntegrationTests.swift */,
 				8048AFEC921890C16AAB4908 /* LocalizationTests.swift */,
@@ -536,6 +542,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C1D000020000000000000002 /* ClosedLidDisplayControllerTests.swift in Sources */,
 				3477C8D755FD3069C1CBC8A9 /* KiplessLayoutTests.swift in Sources */,
 				6137F0D9BD6E14B336A6F152 /* LidAwakeIntegrationTests.swift in Sources */,
 				128852211B482C6AFD2A7170 /* LocalizationTests.swift in Sources */,
@@ -582,6 +589,7 @@
 				DA245D43FED8D52288366CB6 /* SessionPresentation.swift in Sources */,
 				D6EA865AD017E2181E7BFB5E /* AppActivation.swift in Sources */,
 				64AE4051190C6640A5004229 /* AppDelegate.swift in Sources */,
+				C1D000020000000000000001 /* ClosedLidDisplayController.swift in Sources */,
 				8B8DF0155C75253563F99B7D /* KiplessApp.swift in Sources */,
 				EFAFFD0615B32A77F03F85F9 /* KiplessLayout.swift in Sources */,
 				225304ABF0313A1DAA10C188 /* KiplessPopoverView.swift in Sources */,

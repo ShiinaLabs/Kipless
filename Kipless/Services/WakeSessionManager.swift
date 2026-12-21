@@ -41,6 +41,7 @@ final class WakeSessionManager {
     private let assertions: SleepAsserting
 #if !KIPLESS_APP_STORE
     private let lidSleepOverride: LidSleepOverrideClient
+    private let closedLidDisplayController: ClosedLidDisplayControlling
 #endif
     private let dateProvider: () -> Date
 #if !KIPLESS_APP_STORE
@@ -58,12 +59,14 @@ final class WakeSessionManager {
     init(
         assertions: SleepAsserting = SleepAssertionManager(),
         lidSleepOverride: LidSleepOverrideClient = PrivilegedHelperClient(),
+        closedLidDisplayController: ClosedLidDisplayControlling = ClosedLidDisplayController(),
         dateProvider: @escaping () -> Date = Date.init,
         terminationTimeout: Duration = WakeSessionManager.defaultTerminationTimeout,
         sleeper: @escaping DeadlineSleeper = { try? await Task.sleep(for: $0) }
     ) {
         self.assertions = assertions
         self.lidSleepOverride = lidSleepOverride
+        self.closedLidDisplayController = closedLidDisplayController
         self.dateProvider = dateProvider
         self.terminationTimeout = terminationTimeout
         self.sleeper = sleeper
@@ -128,6 +131,7 @@ final class WakeSessionManager {
 #if !KIPLESS_APP_STORE
         transitionID &+= 1
         cancelExpiry()
+        closedLidDisplayController.stopObserving()
 
         let wasClosedLid = session?.mode == .closedLid
         session = nil
@@ -288,6 +292,7 @@ final class WakeSessionManager {
                 duration: duration
             )
             errorMessage = nil
+            closedLidDisplayController.startObserving()
             scheduleExpiry()
         } catch {
             // Release is intentionally attempted even when acquire returned
