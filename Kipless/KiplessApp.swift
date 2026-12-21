@@ -15,9 +15,13 @@ struct KiplessApp: App {
                 .environment(sessionManager)
         }
         .menuBarExtraStyle(.window)
-
-        Settings {
-            SettingsView()
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button(LocalizedStringResource.settingsWindowTitle) {
+                    KiplessSettingsOpener.open()
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
         }
     }
 }

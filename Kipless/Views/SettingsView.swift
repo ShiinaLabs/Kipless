@@ -1,10 +1,35 @@
 import AppKit
+#if !KIPLESS_APP_STORE
+import IOKit.ps
+#endif
+import Observation
 import SwiftUI
 
 private enum SettingsLinks {
     static let policyURL = URL(string: "https://shiinalabs.com/kipless/privacy")!
     static let supportURL = URL(string: "https://github.com/ShiinaLabs/Kipless/issues")!
 }
+
+#if !KIPLESS_APP_STORE
+enum InternalBattery {
+    static func isPresent() -> Bool {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else {
+            return false
+        }
+        return sources.contains { source in
+            guard let description = IOPSGetPowerSourceDescription(info, source)?
+                .takeUnretainedValue() as? [String: Any] else { return false }
+            return matches(description)
+        }
+    }
+
+    static func matches(_ description: [String: Any]) -> Bool {
+        (description[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType
+            && (description[kIOPSIsPresentKey] as? Bool) != false
+    }
+}
+#endif
 
 enum SettingsCopy {
     static var launchAtLoginDescription: String {
@@ -73,88 +98,119 @@ private enum SettingsModeStatus {
 private let settingsModeColumnWidth: CGFloat = 72
 private let settingsModeTitleWidth: CGFloat = 184
 
-/// Window metrics for the Settings window.
-///
-/// The window is sized to the cards rather than the other way round: a fixed
-/// height pushed whole cards below the fold behind an indicator-less scroll
-/// view, so nothing hinted that more content existed.
-enum SettingsWindowSizing {
-    static let width: CGFloat = 520
-    static let minimumHeight: CGFloat = 360
-    static let screenMargin: CGFloat = 120
+enum SettingsPane: String, CaseIterable, Sendable {
+    case general, wakeModes
+#if !KIPLESS_APP_STORE
+    case closedLid
+#endif
+    case about
 
-    /// Shows every card without scrolling, capped so the window still fits on
-    /// a short screen.
-    @MainActor
-    static func height(visibleScreenHeight: CGFloat) -> CGFloat {
-        let cap = max(minimumHeight, visibleScreenHeight - screenMargin)
-        return min(idealContentHeight, cap)
+    var title: LocalizedStringResource {
+        switch self {
+        case .general: .settingsSectionGeneral
+        case .wakeModes: .settingsSectionWakeModes
+#if !KIPLESS_APP_STORE
+        case .closedLid: .sessionModeClosedLidTitle
+#endif
+        case .about: .settingsSectionAbout
+        }
     }
 
-    /// The cards' natural height at `width`, measured from the content itself
-    /// so adding a card grows the window instead of hiding the last one.
-    @MainActor
-    static var idealContentHeight: CGFloat {
-        let host = NSHostingView(rootView: SettingsContentView())
-        host.frame = NSRect(x: 0, y: 0, width: width, height: 0)
-        host.layoutSubtreeIfNeeded()
-        return host.fittingSize.height
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .wakeModes: "moon.zzz"
+#if !KIPLESS_APP_STORE
+        case .closedLid: "laptopcomputer"
+#endif
+        case .about: "info.circle"
+        }
+    }
+
+    var toolbarIdentifier: NSToolbarItem.Identifier {
+        NSToolbarItem.Identifier(rawValue: rawValue)
     }
 }
 
-/// The scroll container. It only scrolls when the screen is too short for the
-/// cards, and its indicator stays visible so that case is discoverable.
+@Observable @MainActor
+final class SettingsNavigation {
+    var selection: SettingsPane = .general
+}
+
+enum SettingsWindowSizing {
+    static let width: CGFloat = 640
+    static let initialHeight: CGFloat = 280
+    static let minimumHeight: CGFloat = 144
+    static let maximumHeight: CGFloat = 420
+    /// Reserve room for the native toolbar, title bar and screen margins.
+    static let screenMargin: CGFloat = 120
+
+    static func height(for contentHeight: CGFloat, visibleScreenHeight: CGFloat) -> CGFloat {
+        let upper = min(maximumHeight, max(96, visibleScreenHeight - screenMargin))
+        let lower = min(minimumHeight, upper)
+        return min(upper, max(lower, ceil(contentHeight)))
+    }
+}
+
+struct SettingsPaneMeasurement: Equatable, Sendable {
+    let pane: SettingsPane
+    let height: CGFloat
+}
+
 struct SettingsView: View {
+    let navigation: SettingsNavigation
+    let onMeasure: @MainActor (SettingsPaneMeasurement) -> Void
+
     var body: some View {
-        ScrollView(.vertical) {
-            SettingsContentView()
+        let pane = navigation.selection
+        ScrollViewReader { scroll in
+            ScrollView(.vertical) {
+                SettingsContentView(navigation: navigation)
+                    .id("settings-top")
+                    .onGeometryChange(for: SettingsPaneMeasurement.self) { geometry in
+                        SettingsPaneMeasurement(pane: pane, height: geometry.size.height)
+                    } action: { measurement in
+                        Task { @MainActor in onMeasure(measurement) }
+                    }
+            }
+            .scrollIndicators(.visible)
+            .onChange(of: pane) { _, _ in
+                scroll.scrollTo("settings-top", anchor: .top)
+            }
         }
-        .scrollIndicators(.visible)
-        .frame(width: SettingsWindowSizing.width)
         .tint(KiplessTheme.accentColor)
     }
 }
 
-/// The cards themselves, kept out of the scroll container so their natural
-/// height can be measured for window sizing.
-struct SettingsContentView: View {
+private struct SettingsContentView: View {
+    let navigation: SettingsNavigation
     @State private var launchAtLogin = LaunchAtLoginService()
     @AppStorage(MenuBarCountdownPreference.storageKey)
     private var showsMenuBarCountdown = MenuBarCountdownPreference.defaultValue
 #if !KIPLESS_APP_STORE
     @State private var updater = UpdaterService.shared
     @State private var closedLidHelperStatus = ClosedLidHelperStatusService()
+    @State private var hasInternalBattery = InternalBattery.isPresent()
+    @AppStorage(ClosedLidThermalPreference.enabledKey)
+    private var thermalProtectionEnabled = ClosedLidThermalPreference.enabledByDefault
+    @AppStorage(ClosedLidThermalThreshold.storageKey)
+    private var thermalThreshold = ClosedLidThermalThreshold.defaultValue
 #endif
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(LocalizedStringResource.settingsTitle)
-                .font(.system(size: 24, weight: .semibold, design: .rounded))
-
-            Text(LocalizedStringResource.appName)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
-
-            settingsSection(String(localized: LocalizedStringResource.settingsSectionGeneral)) {
-                generalSection
-            }
-
+        Group {
+            switch navigation.selection {
+            case .general: generalSection
+            case .wakeModes: wakeModesSection
 #if !KIPLESS_APP_STORE
-            settingsSection(String(localized: LocalizedStringResource.sessionModeClosedLidTitle)) {
-                closedLidSection
-            }
+            case .closedLid: closedLidSection
 #endif
-
-            settingsSection(String(localized: LocalizedStringResource.settingsSectionWakeModes)) {
-                wakeModesSection
-            }
-
-            settingsSection(String(localized: LocalizedStringResource.settingsSectionAbout)) {
-                aboutSection
+            case .about: aboutSection
             }
         }
-        .padding(28)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 24)
 #if !KIPLESS_APP_STORE
         .onAppear { refreshServiceStatuses() }
         .onReceive(
@@ -169,15 +225,9 @@ struct SettingsContentView: View {
 
 #if !KIPLESS_APP_STORE
     private func refreshServiceStatuses() {
-        let previousLaunchStatus = launchAtLogin.status
         launchAtLogin.refresh()
-        let previousClosedLidStatus = closedLidHelperStatus.status
         closedLidHelperStatus.refresh()
-        if launchAtLogin.status != previousLaunchStatus || closedLidHelperStatus.status != previousClosedLidStatus {
-            KiplessSettingsOpener.refreshWindowHeight()
-        }
     }
-
 #endif
 
     private var generalSection: some View {
@@ -372,6 +422,44 @@ struct SettingsContentView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
             }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(isOn: $thermalProtectionEnabled) {
+                    HStack(spacing: 8) {
+                        Text(LocalizedStringResource.thermalProtectionTitle)
+                            .font(.system(size: 13, weight: .medium))
+                        if hasInternalBattery {
+                            Text(LocalizedStringResource.thermalProtectionRecommended)
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .onChange(of: thermalProtectionEnabled) { _, _ in
+                    WakeSessionManager.shared.refreshClosedLidThermalProtection()
+                }
+
+                Text(LocalizedStringResource.thermalProtectionDescription)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if thermalProtectionEnabled {
+                    Picker(LocalizedStringResource.thermalProtectionThreshold, selection: $thermalThreshold) {
+                        ForEach(ClosedLidThermalThreshold.allCases, id: \.self) { threshold in
+                            Text(threshold.title).tag(threshold)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .onChange(of: thermalThreshold) { _, _ in
+                        WakeSessionManager.shared.recheckClosedLidThermalProtection()
+                    }
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
@@ -460,24 +548,6 @@ struct SettingsContentView: View {
         }
         .padding(14)
         .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private func settingsSection<Content: View>(
-        _ title: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-
-            // Cards must all be the same width whatever they contain: a card
-            // whose content has no Spacer of its own would otherwise shrink to
-            // its ideal width and stand out from the rest.
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.top, 22)
     }
 
     private func inlineMessage(_ message: String, systemImage: String) -> some View {

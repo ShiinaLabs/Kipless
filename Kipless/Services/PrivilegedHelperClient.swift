@@ -111,7 +111,7 @@ final class PrivilegedHelperClient: @unchecked Sendable {
     static func rebuildRegistration() async {
         let service = SMAppService.daemon(plistName: daemonPlistName)
         try? await service.unregister()
-        try? await service.register()
+        try? service.register()
     }
 
     func connect() throws {
@@ -365,11 +365,13 @@ final class PrivilegedHelperClient: @unchecked Sendable {
             return nil
         }
 
-        return connection.remoteObjectProxyWithErrorHandler { [weak self, weak connection] error in
+        let proxy = connection.remoteObjectProxyWithErrorHandler { [weak self, weak connection] error in
             errorHandler(error)
             self?.clearConnectionIfNeeded(connection)
         }
-            as! KiplessSleepHelperProtocol
+        // The connection's remoteObjectInterface defines this protocol.
+        let remote = proxy as! KiplessSleepHelperProtocol
+        return remote
     }
 
     private func registerPendingRequest(

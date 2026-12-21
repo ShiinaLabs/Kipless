@@ -1,5 +1,43 @@
 import Foundation
 import Observation
+import OSLog
+
+#if !KIPLESS_APP_STORE
+enum ClosedLidThermalPreference {
+    static let enabledKey = "closedLidThermalProtectionEnabled"
+    static let enabledByDefault = false
+    static let dwell: Duration = .seconds(60)
+
+    static func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: enabledKey) as? Bool ?? enabledByDefault
+    }
+}
+
+enum ClosedLidThermalThreshold: String, CaseIterable {
+    case earlier, standard, later
+
+    static let storageKey = "closedLidThermalThreshold"
+    static let defaultValue = Self.standard
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .earlier: .thermalProtectionEarlier
+        case .standard: .thermalProtectionStandard
+        case .later: .thermalProtectionLater
+        }
+    }
+
+    func isReached(by state: ProcessInfo.ThermalState) -> Bool {
+        switch state {
+        case .nominal: false
+        case .fair: self == .earlier
+        case .serious: self != .later
+        case .critical: true
+        @unknown default: false
+        }
+    }
+}
+#endif
 
 /// The single source of truth for whether Kipless is keeping the Mac awake.
 ///
@@ -16,7 +54,7 @@ final class WakeSessionManager {
     /// The running session, or `nil` when Kipless is inactive.
     private(set) var session: WakeSession?
 
-    /// Message for the last failed start, cleared on the next successful one.
+    /// Message for a session failure or a stop by thermal protection.
     private(set) var errorMessage: String?
 
     /// Set when a Closed Lid start failed because the privileged helper still
@@ -40,8 +78,17 @@ final class WakeSessionManager {
 
     private let assertions: SleepAsserting
 #if !KIPLESS_APP_STORE
+    private static let thermalLog = Logger(subsystem: "com.kaoru.kipless", category: "ClosedLidThermal")
     private let lidSleepOverride: LidSleepOverrideClient
     private let closedLidDisplayController: ClosedLidDisplayControlling
+    private let isThermalProtectionEnabled: @MainActor () -> Bool
+    private let thermalState: @MainActor () -> ProcessInfo.ThermalState
+    private let thermalThreshold: @MainActor () -> ClosedLidThermalThreshold
+    private let thermalNotifications: NotificationCenter
+    private var thermalObserver: (any NSObjectProtocol)?
+    private let thermalSleeper: DeadlineSleeper
+    private var thermalDwellTask: Task<Void, Never>?
+    private var thermalDwellThreshold: ClosedLidThermalThreshold?
 #endif
     private let dateProvider: () -> Date
 #if !KIPLESS_APP_STORE
@@ -60,6 +107,16 @@ final class WakeSessionManager {
         assertions: SleepAsserting = SleepAssertionManager(),
         lidSleepOverride: LidSleepOverrideClient = PrivilegedHelperClient(),
         closedLidDisplayController: ClosedLidDisplayControlling = ClosedLidDisplayController(),
+        isThermalProtectionEnabled: @escaping @MainActor () -> Bool = {
+            ClosedLidThermalPreference.isEnabled()
+        },
+        thermalState: @escaping @MainActor () -> ProcessInfo.ThermalState = { ProcessInfo.processInfo.thermalState },
+        thermalThreshold: @escaping @MainActor () -> ClosedLidThermalThreshold = {
+            UserDefaults.standard.string(forKey: ClosedLidThermalThreshold.storageKey)
+                .flatMap(ClosedLidThermalThreshold.init(rawValue:)) ?? .defaultValue
+        },
+        thermalNotifications: NotificationCenter = .default,
+        thermalSleeper: @escaping DeadlineSleeper = { try? await Task.sleep(for: $0, clock: SuspendingClock()) },
         dateProvider: @escaping () -> Date = Date.init,
         terminationTimeout: Duration = WakeSessionManager.defaultTerminationTimeout,
         sleeper: @escaping DeadlineSleeper = { try? await Task.sleep(for: $0) }
@@ -67,6 +124,11 @@ final class WakeSessionManager {
         self.assertions = assertions
         self.lidSleepOverride = lidSleepOverride
         self.closedLidDisplayController = closedLidDisplayController
+        self.isThermalProtectionEnabled = isThermalProtectionEnabled
+        self.thermalState = thermalState
+        self.thermalThreshold = thermalThreshold
+        self.thermalNotifications = thermalNotifications
+        self.thermalSleeper = thermalSleeper
         self.dateProvider = dateProvider
         self.terminationTimeout = terminationTimeout
         self.sleeper = sleeper
@@ -129,19 +191,7 @@ final class WakeSessionManager {
     /// Ends the session and releases the assertion. Safe to call when inactive.
     func stop() {
 #if !KIPLESS_APP_STORE
-        transitionID &+= 1
-        cancelExpiry()
-        closedLidDisplayController.stopObserving()
-
-        let wasClosedLid = session?.mode == .closedLid
-        session = nil
-        assertions.release()
-
-        if wasClosedLid {
-            beginLidSleepOverrideRelease()
-        } else if pendingTransitionID == nil {
-            isTransitioning = false
-        }
+        stopClosedLidOrOrdinarySession(thermalExitID: nil)
 #else
         cancelExpiry()
         session = nil
@@ -149,6 +199,25 @@ final class WakeSessionManager {
         isTransitioning = false
 #endif
     }
+
+#if !KIPLESS_APP_STORE
+    private func stopClosedLidOrOrdinarySession(thermalExitID: UUID?) {
+        transitionID &+= 1
+        cancelExpiry()
+        closedLidDisplayController.stopObserving()
+        stopThermalMonitoring()
+
+        let wasClosedLid = session?.mode == .closedLid
+        session = nil
+        assertions.release()
+
+        if wasClosedLid {
+            beginLidSleepOverrideRelease(thermalExitID: thermalExitID)
+        } else if pendingTransitionID == nil {
+            isTransitioning = false
+        }
+    }
+#endif
 
     /// Waits for any Closed Lid acquire/release operation before allowing the
     /// app to terminate. Normal cleanup still goes through `stop()` so this is
@@ -239,6 +308,10 @@ final class WakeSessionManager {
     /// passed while the Mac was asleep would keep its assertion until the wait
     /// eventually fired.
     func systemDidWake() {
+#if !KIPLESS_APP_STORE
+        cancelThermalDwell()
+        recheckClosedLidThermalProtection()
+#endif
         guard session?.expiresAt != nil else { return }
 
         scheduleExpiry()
@@ -292,8 +365,8 @@ final class WakeSessionManager {
                 duration: duration
             )
             errorMessage = nil
-            closedLidDisplayController.startObserving()
-            scheduleExpiry()
+            startClosedLidMonitoring()
+            if session != nil { scheduleExpiry() }
         } catch {
             // Release is intentionally attempted even when acquire returned
             // an error: an XPC reply can be lost after the helper has already
@@ -318,7 +391,96 @@ final class WakeSessionManager {
         finishTransition(id)
     }
 
-    private func beginLidSleepOverrideRelease() {
+    private func startClosedLidMonitoring() {
+        guard let id = session?.id else { return }
+        closedLidDisplayController.startObserving { [weak self] isClosed in
+            guard let self, self.session?.id == id else { return }
+            if !isClosed { self.cancelThermalDwell() }
+            self.recheckClosedLidThermalProtection()
+        }
+        refreshClosedLidThermalProtection()
+    }
+
+    func refreshClosedLidThermalProtection() {
+        guard isThermalProtectionEnabled(), let session, session.mode == .closedLid else {
+            stopThermalMonitoring()
+            return
+        }
+        if thermalObserver == nil {
+            let id = session.id
+            // Foundation requires an initial read before registering this observer.
+            _ = thermalState()
+            thermalObserver = thermalNotifications.addObserver(
+                forName: ProcessInfo.thermalStateDidChangeNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] notification in
+                let reportedState = (notification.object as? ProcessInfo)?.thermalState
+                Task { @MainActor [weak self] in
+                    guard let self, self.session?.id == id else { return }
+                    if let reportedState, !self.thermalThreshold().isReached(by: reportedState) {
+                        self.cancelThermalDwell()
+                    }
+                    self.recheckClosedLidThermalProtection()
+                }
+            }
+        }
+        recheckClosedLidThermalProtection()
+    }
+
+    private func stopThermalMonitoring() {
+        cancelThermalDwell()
+        if let thermalObserver {
+            thermalNotifications.removeObserver(thermalObserver)
+            self.thermalObserver = nil
+        }
+    }
+
+    func recheckClosedLidThermalProtection() {
+        guard isThermalProtectionEnabled(),
+              let session, session.mode == .closedLid,
+              closedLidDisplayController.isLidClosed else {
+            cancelThermalDwell()
+            return
+        }
+
+        let threshold = thermalThreshold()
+        guard threshold.isReached(by: thermalState()) else {
+            cancelThermalDwell()
+            return
+        }
+        if thermalDwellTask != nil, thermalDwellThreshold == threshold { return }
+
+        cancelThermalDwell()
+        thermalDwellThreshold = threshold
+        let id = session.id
+        Self.thermalLog.notice("Thermal dwell started: session=\(id, privacy: .public) threshold=\(threshold.rawValue, privacy: .public)")
+        let sleeper = thermalSleeper
+        thermalDwellTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            await sleeper(ClosedLidThermalPreference.dwell)
+            guard !Task.isCancelled, let self, self.session?.id == id else { return }
+            self.thermalDwellTask = nil
+            self.thermalDwellThreshold = nil
+
+            guard self.isThermalProtectionEnabled(),
+                  self.closedLidDisplayController.isLidClosed,
+                  self.thermalThreshold() == threshold,
+                  threshold.isReached(by: self.thermalState()) else { return }
+
+            Self.thermalLog.notice("Thermal exit triggered: session=\(id, privacy: .public)")
+            self.stopClosedLidOrOrdinarySession(thermalExitID: id)
+            self.errorMessage = String(localized: .thermalProtectionStopped)
+        }
+    }
+
+    private func cancelThermalDwell() {
+        thermalDwellTask?.cancel()
+        thermalDwellTask = nil
+        thermalDwellThreshold = nil
+    }
+
+    private func beginLidSleepOverrideRelease(thermalExitID: UUID?) {
         let id = transitionID
         pendingTransitionID = id
         isTransitioning = true
@@ -328,7 +490,13 @@ final class WakeSessionManager {
 
             do {
                 try await lidSleepOverride.releaseLidSleepOverride()
+                if let thermalExitID {
+                    Self.thermalLog.notice("Thermal exit restored sleep policy: session=\(thermalExitID, privacy: .public)")
+                }
             } catch {
+                if let thermalExitID {
+                    Self.thermalLog.error("Thermal exit could not confirm policy restore: session=\(thermalExitID, privacy: .public)")
+                }
                 // Invalidation gives the helper a second chance to release
                 // the connection-bound lease when the remote call itself
                 // fails.

@@ -107,36 +107,58 @@ final class WakeSessionTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsWindowIsTallEnoughForEveryCard() {
-        let ideal = SettingsWindowSizing.idealContentHeight
-
-        // A measurement that collapses to a default (or explodes because the
-        // width was never constrained) would hide cards behind the scroll
-        // view again, which is exactly what this guards.
-        XCTAssertGreaterThan(ideal, SettingsWindowSizing.minimumHeight)
-        XCTAssertLessThan(ideal, 1400)
-
-        // A roomy screen shows everything; a short one clamps instead.
-        XCTAssertEqual(SettingsWindowSizing.height(visibleScreenHeight: 5000), ideal)
-        XCTAssertEqual(
-            SettingsWindowSizing.height(visibleScreenHeight: 300),
-            SettingsWindowSizing.minimumHeight
-        )
+    func testSettingsHeightFollowsContentSubjectToMinimumAndScreenCap() {
+        XCTAssertEqual(SettingsWindowSizing.height(for: 90, visibleScreenHeight: 900), 144)
+        XCTAssertEqual(SettingsWindowSizing.height(for: 222.3, visibleScreenHeight: 900), 223)
+        XCTAssertEqual(SettingsWindowSizing.height(for: 800, visibleScreenHeight: 900), 420)
+        XCTAssertEqual(SettingsWindowSizing.height(for: 800, visibleScreenHeight: 300), 180)
+        XCTAssertGreaterThan(SettingsWindowSizing.width, SettingsWindowSizing.maximumHeight)
     }
 
     @MainActor
-    func testSettingsWindowContentMatchesTheMeasuredCardHeight() {
+    func testNativeSettingsToolbarResizesToSelectedPaneAndKeepsWindowWidth() async throws {
         KiplessSettingsOpener.open()
-        defer { NSApp.windows.first(where: { $0.title == KiplessSettingsOpener.windowTitle })?.close() }
+        let window = try XCTUnwrap(NSApp.windows.first { $0.title == KiplessSettingsOpener.windowTitle })
+        defer { window.close() }
+        let toolbar = try XCTUnwrap(window.toolbar)
 
-        guard let window = NSApp.windows.first(where: { $0.title == KiplessSettingsOpener.windowTitle }) else {
-            return XCTFail("The Settings window was not created")
+        XCTAssertEqual(window.toolbarStyle, .preference)
+        XCTAssertEqual(toolbar.displayMode, .iconAndLabel)
+        XCTAssertEqual(toolbar.items.map(\.itemIdentifier), SettingsPane.allCases.map(\.toolbarIdentifier))
+        for item in toolbar.items {
+            XCTAssertNotNil(item.image)
+            XCTAssertFalse(item.label.isEmpty)
         }
 
-        let expected = SettingsWindowSizing.height(
-            visibleScreenHeight: NSScreen.main?.visibleFrame.height ?? 900
-        )
-        XCTAssertEqual(window.contentView?.bounds.height ?? 0, expected, accuracy: 1)
+        func select(_ pane: SettingsPane) throws {
+            let item = try XCTUnwrap(toolbar.items.first { $0.itemIdentifier == pane.toolbarIdentifier })
+            let action = try XCTUnwrap(item.action)
+            XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+            XCTAssertEqual(toolbar.selectedItemIdentifier, item.itemIdentifier)
+        }
+
+        let width = window.frame.width
+        try select(.about)
+        try await Task.sleep(for: .milliseconds(350))
+        let aboutFrame = window.frame
+
+        try select(.general)
+        for _ in 0..<70 {
+            if window.frame.height > aboutFrame.height + 8 { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        let generalFrame = window.frame
+        XCTAssertGreaterThan(generalFrame.height, aboutFrame.height + 8)
+        XCTAssertEqual(generalFrame.width, width, accuracy: 1)
+        XCTAssertEqual(generalFrame.maxY, aboutFrame.maxY, accuracy: 1)
+
+        try select(.about)
+        for _ in 0..<70 {
+            if abs(window.frame.height - aboutFrame.height) < 1 { break }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        XCTAssertEqual(window.frame.height, aboutFrame.height, accuracy: 1)
+        try select(.general)
     }
 
     @MainActor

@@ -6,7 +6,8 @@ import IOKit
 /// the built-in display to sleep when no external display is attached.
 @MainActor
 protocol ClosedLidDisplayControlling: AnyObject {
-    func startObserving()
+    var isLidClosed: Bool { get }
+    func startObserving(onLidChange: @escaping @MainActor (Bool) -> Void)
     func stopObserving()
 }
 
@@ -56,7 +57,9 @@ final class ClosedLidDisplayController: ClosedLidDisplayControlling {
         self.sleeper = sleeper
     }
 
-    func startObserving() {
+    var isLidClosed: Bool { lidObserver.isLidClosed }
+
+    func startObserving(onLidChange: @escaping @MainActor (Bool) -> Void = { _ in }) {
         guard observationID == nil else { return }
 
         let id = UUID()
@@ -65,6 +68,8 @@ final class ClosedLidDisplayController: ClosedLidDisplayControlling {
         lidObserver.start { [weak self] isClosed in
             Task { @MainActor [weak self] in
                 guard let self, self.observationID == id else { return }
+                onLidChange(isClosed)
+                guard self.observationID == id else { return }
                 self.handleLidStateChange(isClosed)
             }
         }
@@ -112,8 +117,9 @@ final class ClosedLidDisplayController: ClosedLidDisplayControlling {
 /// Event-driven IOKit observer for `IOPMrootDomain`'s `AppleClamshellState`.
 /// No polling is used; callbacks arrive only on root-domain interest changes.
 final class IOKitLidStateObserver: LidStateObserving, @unchecked Sendable {
-    private final class CallbackContext {
-        weak var observer: IOKitLidStateObserver?
+    // The callback is immutable; the weak observer is only assigned during initialization.
+    private final class CallbackContext: @unchecked Sendable {
+        private(set) weak var observer: IOKitLidStateObserver?
         let onChange: @Sendable (Bool) -> Void
 
         init(observer: IOKitLidStateObserver, onChange: @escaping @Sendable (Bool) -> Void) {
@@ -229,8 +235,9 @@ final class IOKitLidStateObserver: LidStateObserving, @unchecked Sendable {
         }
         if let oldContext {
             // Drain any callback already queued on `queue` before releasing the context.
+            let context = Unmanaged<CallbackContext>.fromOpaque(oldContext)
             queue.async {
-                Unmanaged<CallbackContext>.fromOpaque(oldContext).release()
+                context.release()
             }
         }
     }

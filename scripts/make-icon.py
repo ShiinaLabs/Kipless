@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Renders Kipless.icns's source artwork into the AppIcon asset catalog.
 
-Kipless is a menu bar utility, so the icon is a plain macOS rounded square with
-a bolt on it — the same mark the menu bar shows, so the two read as one thing.
+Kipless is a menu bar utility. Its app icon pairs a macOS rounded square
+with a centered bolt; the menu bar keeps its system symbol.
 
 Run from the repository root:
 
@@ -11,6 +11,7 @@ Run from the repository root:
 
 from __future__ import annotations
 
+import math
 import pathlib
 
 from PIL import Image, ImageDraw, ImageFilter
@@ -28,16 +29,12 @@ CORNER = 185.4 / 824
 TOP = (0x7A, 0x6B, 0xFF)
 BOTTOM = (0x38, 0x2B, 0xC4)
 
-# A lightning bolt, as fractions of its own bounding box.
-BOLT = [
-    (0.52, 0.00),
-    (0.10, 0.56),
-    (0.40, 0.56),
-    (0.30, 1.00),
-    (0.90, 0.44),
-    (0.60, 0.44),
-]
-BOLT_HEIGHT = 0.50  # of the canvas
+# Preserve the original bolt's four elbow points and overall proportions.
+# Center the two tips as a mirrored pair under a 180-degree rotation.
+BOLT_HALF = [(0.044, -0.250), (0.040, -0.030), (0.160, -0.030)]
+BOLT = BOLT_HALF + [(-x, -y) for x, y in BOLT_HALF]
+BOLT_CORNER_CUT = 0.004
+BOLT_ROTATION_DEGREES = 5
 
 SIZES = {
     "icon_16x16.png": 16,
@@ -90,14 +87,34 @@ def black_layer(alpha: Image.Image) -> Image.Image:
     return layer
 
 
-def bolt_points(size: int) -> list[tuple[float, float]]:
-    height = BOLT_HEIGHT * size
-    width = height * 0.80
-    cx, cy = size / 2, size / 2
-    return [
-        (cx - width / 2 + ux * width, cy - height / 2 + uy * height)
-        for ux, uy in BOLT
+def rounded_bolt(size: int) -> list[tuple[float, float]]:
+    """Ease the corners so the cut ends still read cleanly at Dock sizes."""
+    center = (size - 1) / 2
+    radians = math.radians(BOLT_ROTATION_DEGREES)
+    cosine, sine = math.cos(radians), math.sin(radians)
+    # Canvas y grows downwards, so a positive angle is clockwise.
+    points = [
+        (center + (cosine * x - sine * y) * size,
+         center + (sine * x + cosine * y) * size)
+        for x, y in BOLT
     ]
+    rounded = []
+    for i, vertex in enumerate(points):
+        def towards(other: tuple[float, float]) -> tuple[float, float]:
+            d = math.dist(vertex, other)
+            t = min(0.30, size * BOLT_CORNER_CUT / d)
+            return tuple(a + t * (b - a) for a, b in zip(vertex, other))
+
+        start = towards(points[i - 1])
+        end = towards(points[(i + 1) % len(points)])
+        for j in range(9):
+            t = j / 8
+            u = 1 - t
+            rounded.append(
+                tuple(u * u * a + 2 * u * t * b + t * t * c
+                      for a, b, c in zip(start, vertex, end))
+            )
+    return rounded
 
 
 def render_master() -> Image.Image:
@@ -115,17 +132,14 @@ def render_master() -> Image.Image:
         gloss_draw.line([(0, y), (size, y)], fill=round(26 * (1 - y / (size / 2))))
     icon = Image.alpha_composite(icon, white_layer(gloss))
 
-    points = bolt_points(size)
+    mark = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(mark).polygon(rounded_bolt(size), fill=255)
 
-    # The bolt's own shadow, so it does not sit flat against the gradient.
-    shadow = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(shadow).polygon(
-        [(x + size * 0.006, y + size * 0.012) for x, y in points], fill=90
-    )
+    # Keep the depth of the original icon without pulling the mark off-center.
+    shadow = mark.point(lambda pixel: round(pixel * 90 / 255))
     shadow = shadow.filter(ImageFilter.GaussianBlur(size * 0.012))
     icon = Image.alpha_composite(icon, black_layer(shadow))
-
-    ImageDraw.Draw(icon).polygon(points, fill=(255, 255, 255, 255))
+    icon = Image.alpha_composite(icon, white_layer(mark))
 
     icon.putalpha(squircle_mask(size))
     return icon

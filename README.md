@@ -36,6 +36,12 @@ General › Login Items. The helper accepts no commands beyond the three fixed
 `pmset` operations that mode needs, and the setting is restored when the session
 ends.
 
+Thermal protection is off by default. If you turn it on in Settings, Kipless
+ends the session after the lid has stayed closed and macOS has reported the
+selected thermal pressure or higher for 60 continuous seconds. Choose Earlier,
+Standard, or Later. Kipless restores normal
+sleep behavior and does not restart the session when the Mac cools down.
+
 Outside a session Kipless changes nothing about how your Mac sleeps.
 
 ## Requirements
@@ -52,7 +58,9 @@ it to — automatic checks stay off until you turn them on.
 ## Development
 
 The native `Kipless.xcodeproj` is the single source of truth — make project
-changes in Xcode so the checked-in project stays that way.
+changes in Xcode so the checked-in project stays that way. App Intents metadata extraction
+is disabled because neither app target defines App Intents. Re-enable it if
+App Intents are added.
 
 ```sh
 xcodebuild -project Kipless.xcodeproj -scheme Kipless test

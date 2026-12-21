@@ -13,9 +13,7 @@ enum KiplessSettingsOpener {
 
     /// Builds the window, so that the first click does not have to.
     ///
-    /// The click arrives while SwiftUI is in the middle of updating the
-    /// popover, and building a window there — which lays out a second hosting
-    /// view to measure the content — is avoidable work in a bad place.
+    /// Avoid building the settings window during a SwiftUI popover update.
     @MainActor
     static func prepare() {
         _ = KiplessSettingsWindowController.shared
@@ -25,13 +23,6 @@ enum KiplessSettingsOpener {
     static func open() {
         KiplessSettingsWindowController.shared.show()
     }
-
-#if !KIPLESS_APP_STORE
-    @MainActor
-    static func refreshWindowHeight() {
-        KiplessSettingsWindowController.shared.refreshHeight()
-    }
-#endif
 }
 
 #if !KIPLESS_APP_STORE
@@ -430,13 +421,15 @@ private struct SessionActionButton: View {
 }
 
 @MainActor
-private final class KiplessSettingsWindowController: NSWindowController, NSWindowDelegate {
+private final class KiplessSettingsWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
     static let shared = KiplessSettingsWindowController()
 
+    private let navigation = SettingsNavigation()
+    private var paneHeights: [SettingsPane: CGFloat] = [:]
+
     private init() {
-        // Tall enough for every card, so nothing sits below the fold. Only a
-        // short screen can force scrolling, and that case keeps its indicator.
         let height = SettingsWindowSizing.height(
+            for: SettingsWindowSizing.initialHeight,
             visibleScreenHeight: NSScreen.main?.visibleFrame.height ?? 900
         )
         let window = NSWindow(
@@ -446,19 +439,26 @@ private final class KiplessSettingsWindowController: NSWindowController, NSWindo
             defer: false
         )
 
-        let content = NSHostingController(rootView: SettingsView())
-        // A hosting controller re-derives its window's size from the content's
-        // preferred size, and a scroll container has no preferred height —
-        // which is how this window collapses to nothing. The size set below is
-        // the only one it gets.
-        content.sizingOptions = []
-
         window.title = KiplessSettingsOpener.windowTitle
         window.isReleasedWhenClosed = false
-        window.contentViewController = content
-        window.setContentSize(NSSize(width: SettingsWindowSizing.width, height: height))
         super.init(window: window)
 
+        let content = NSHostingController(rootView: SettingsView(navigation: navigation) { [weak self] measurement in
+            self?.applyMeasurement(measurement)
+        })
+        // AppKit owns the window size. The scroll view reports its inner content
+        // height rather than proposing a window height from its viewport.
+        content.sizingOptions = []
+        window.contentViewController = content
+
+        let toolbar = NSToolbar(identifier: "kipless.settings")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconAndLabel
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .preference
+        toolbar.selectedItemIdentifier = navigation.selection.toolbarIdentifier
+        window.setContentSize(NSSize(width: SettingsWindowSizing.width, height: height))
         window.delegate = self
     }
 
@@ -476,11 +476,9 @@ private final class KiplessSettingsWindowController: NSWindowController, NSWindo
         guard let window else { return }
 
         AppActivation.begin()
-#if !KIPLESS_APP_STORE
-        refreshHeight()
-#endif
 
         if !window.isVisible {
+            resizeToCurrentPane(animated: false)
             window.center()
         }
 
@@ -488,33 +486,70 @@ private final class KiplessSettingsWindowController: NSWindowController, NSWindo
         window.orderFrontRegardless()
     }
 
-#if !KIPLESS_APP_STORE
-    /// Re-measures the cards and adjusts the window height while keeping its
-    /// top edge anchored, so status transitions (such as Closed Lid approval
-    /// removing the action button) do not leave stale empty space.
-    func refreshHeight() {
-        guard let window else { return }
-
-        let visibleHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
-        let height = SettingsWindowSizing.height(visibleScreenHeight: visibleHeight)
-        let currentSize = window.contentRect(forFrameRect: window.frame).size
-        guard abs(currentSize.height - height) > 0.5 else { return }
-
-        let topY = window.frame.maxY
-        var newFrame = window.frameRect(
-            forContentRect: NSRect(
-                x: 0,
-                y: 0,
-                width: SettingsWindowSizing.width,
-                height: height
-            )
-        )
-        newFrame.origin.x = window.frame.origin.x
-        newFrame.origin.y = topY - newFrame.height
-        window.setFrame(newFrame, display: true, animate: window.isVisible)
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        SettingsPane.allCases.map(\.toolbarIdentifier)
     }
 
-#endif
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarAllowedItemIdentifiers(toolbar)
+    }
+
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarAllowedItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard let pane = SettingsPane(rawValue: identifier.rawValue) else { return nil }
+        let label = String(localized: pane.title)
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = label
+        item.paletteLabel = label
+        item.image = NSImage(systemSymbolName: pane.symbol, accessibilityDescription: label)
+        item.target = self
+        item.action = #selector(selectPane(_:))
+        return item
+    }
+
+    @objc private func selectPane(_ sender: NSToolbarItem) {
+        guard let pane = SettingsPane(rawValue: sender.itemIdentifier.rawValue) else { return }
+        navigation.selection = pane
+        window?.toolbar?.selectedItemIdentifier = pane.toolbarIdentifier
+    }
+
+    private func applyMeasurement(_ measurement: SettingsPaneMeasurement) {
+        guard measurement.pane == navigation.selection,
+              measurement.height.isFinite, measurement.height > 0 else { return }
+        paneHeights[measurement.pane] = measurement.height
+        resizeToCurrentPane(animated: window?.isVisible == true)
+    }
+
+    private func resizeToCurrentPane(animated: Bool) {
+        guard let window else { return }
+        let screen = (window.screen ?? NSScreen.main)?.visibleFrame
+        let height = SettingsWindowSizing.height(
+            for: paneHeights[navigation.selection] ?? SettingsWindowSizing.initialHeight,
+            visibleScreenHeight: screen?.height ?? 900
+        )
+        let currentHeight = window.contentRect(forFrameRect: window.frame).height
+        guard abs(currentHeight - height) > 0.5 else { return }
+        var frame = window.frameRect(forContentRect: NSRect(
+            x: 0, y: 0, width: SettingsWindowSizing.width, height: height
+        ))
+        frame.origin.x = window.frame.origin.x
+        frame.origin.y = window.frame.maxY - frame.height
+        if let screen {
+            frame.origin.y = max(screen.minY, min(frame.origin.y, screen.maxY - frame.height))
+        }
+        window.setFrame(frame, display: true, animate: animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        resizeToCurrentPane(animated: false)
+    }
 
     func windowWillClose(_ notification: Notification) {
         AppActivation.end()
