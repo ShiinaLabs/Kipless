@@ -20,7 +20,9 @@ protocol ExternalDisplayDetecting: AnyObject, Sendable {
     func hasExternalDisplay() -> Bool
 }
 
-protocol DisplaySleepTriggering: AnyObject, Sendable {
+@MainActor
+protocol DisplaySleepTriggering: AnyObject {
+    // Launch synchronously on the caller's actor; never wait for the process.
     func sleepDisplayNow()
 }
 
@@ -36,7 +38,7 @@ final class ClosedLidDisplayController: ClosedLidDisplayControlling {
     private let debounceDelay: Duration
     private let sleeper: DebounceSleeper
 
-    private var isObserving = false
+    private var observationID: UUID?
     private var lastKnownLidClosed = false
     private var pendingSleepTask: Task<Void, Never>?
 
@@ -55,28 +57,30 @@ final class ClosedLidDisplayController: ClosedLidDisplayControlling {
     }
 
     func startObserving() {
-        guard !isObserving else { return }
+        guard observationID == nil else { return }
 
-        isObserving = true
+        let id = UUID()
+        observationID = id
         lastKnownLidClosed = lidObserver.isLidClosed
         lidObserver.start { [weak self] isClosed in
             Task { @MainActor [weak self] in
-                self?.handleLidStateChange(isClosed)
+                guard let self, self.observationID == id else { return }
+                self.handleLidStateChange(isClosed)
             }
         }
     }
 
     func stopObserving() {
-        guard isObserving || pendingSleepTask != nil else { return }
+        guard observationID != nil || pendingSleepTask != nil else { return }
 
-        isObserving = false
+        observationID = nil
         pendingSleepTask?.cancel()
         pendingSleepTask = nil
         lidObserver.stop()
     }
 
     private func handleLidStateChange(_ isClosed: Bool) {
-        guard isObserving else { return }
+        guard let id = observationID else { return }
 
         let wasClosed = lastKnownLidClosed
         lastKnownLidClosed = isClosed
@@ -95,7 +99,7 @@ final class ClosedLidDisplayController: ClosedLidDisplayControlling {
 
             await self.sleeper(self.debounceDelay)
 
-            guard !Task.isCancelled, self.isObserving, self.lidObserver.isLidClosed else { return }
+            guard !Task.isCancelled, self.observationID == id, self.lidObserver.isLidClosed else { return }
             guard !self.externalDisplayDetector.hasExternalDisplay() else { return }
 
             self.displaySleepTrigger.sleepDisplayNow()
@@ -231,11 +235,15 @@ final class IOKitLidStateObserver: LidStateObserving, @unchecked Sendable {
         }
     }
 
-    private func handleInterestNotification(service: io_service_t, onChange: @Sendable (Bool) -> Void) {
+    private func handleInterestNotification(
+        service: io_service_t,
+        context: UnsafeMutableRawPointer,
+        onChange: @Sendable (Bool) -> Void
+    ) {
         let currentClosed = Self.readClamshellState(from: service)
 
         lock.lock()
-        guard self.service != IO_OBJECT_NULL, lastReportedState != currentClosed else {
+        guard contextPointer == context, lastReportedState != currentClosed else {
             lock.unlock()
             return
         }
@@ -248,7 +256,7 @@ final class IOKitLidStateObserver: LidStateObserving, @unchecked Sendable {
     private static let interestCallback: IOServiceInterestCallback = { refCon, service, _, _ in
         guard let refCon else { return }
         let context = Unmanaged<CallbackContext>.fromOpaque(refCon).takeUnretainedValue()
-        context.observer?.handleInterestNotification(service: service, onChange: context.onChange)
+        context.observer?.handleInterestNotification(service: service, context: refCon, onChange: context.onChange)
     }
 
     private static func readClamshellState(from service: io_service_t) -> Bool {
@@ -290,15 +298,20 @@ final class CoreGraphicsExternalDisplayDetector: ExternalDisplayDetecting {
 /// `pmset displaysleepnow` turns off the display immediately without root
 /// privileges and without sleeping the system.
 final class PMSetDisplaySleepTrigger: DisplaySleepTriggering {
+    private let launch: (Process) throws -> Void
+
+    init(launch: @escaping (Process) throws -> Void = { try $0.run() }) {
+        self.launch = launch
+    }
+
     func sleepDisplayNow() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-            process.arguments = ["displaysleepnow"]
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            try? process.run()
-            process.waitUntilExit()
-        }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+        process.arguments = ["displaysleepnow"]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        // Keep the launch on the same actor turn as the final state checks.
+        // Process.run() starts the child; waiting for its exit is unnecessary.
+        try? launch(process)
     }
 }

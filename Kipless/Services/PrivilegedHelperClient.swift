@@ -47,7 +47,7 @@ protocol LidSleepOverrideClient: AnyObject, Sendable {
 /// registers the bundled LaunchDaemon through SMAppService and connects to its
 /// fixed Mach service; it never accepts arbitrary commands or arguments.
 final class PrivilegedHelperClient: @unchecked Sendable {
-    private static let daemonPlistName = "com.kaoru.kipless.lidsleep.plist"
+    fileprivate static let daemonPlistName = "com.kaoru.kipless.lidsleep.plist"
     private static let machServiceName = "com.kaoru.kipless.lidsleep"
 
     private let lock = NSLock()
@@ -439,25 +439,23 @@ extension PrivilegedHelperClient: LidSleepOverrideClient {
 }
 
 /// Observes the registration status of the embedded Closed Lid helper so
-/// Settings can report whether Closed Lid mode is already configured.
+/// Settings can report whether macOS has authorized it.
 @Observable
 @MainActor
 final class ClosedLidHelperStatusService {
-    nonisolated private static let daemonPlistName = "com.kaoru.kipless.lidsleep.plist"
-
     private let statusProvider: @Sendable () -> SMAppService.Status
     private(set) var status: SMAppService.Status
 
     init(
         statusProvider: @escaping @Sendable () -> SMAppService.Status = {
-            SMAppService.daemon(plistName: ClosedLidHelperStatusService.daemonPlistName).status
+            SMAppService.daemon(plistName: PrivilegedHelperClient.daemonPlistName).status
         }
     ) {
         self.statusProvider = statusProvider
         self.status = statusProvider()
     }
 
-    var isReady: Bool { status == .enabled }
+    var isApproved: Bool { status == .enabled }
 
     func refresh() {
         status = statusProvider()

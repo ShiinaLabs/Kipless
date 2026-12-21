@@ -197,19 +197,19 @@ final class PrivilegedHelperClientTests: XCTestCase {
         let statusBox = HelperStatusBox(.requiresApproval)
         let service = ClosedLidHelperStatusService(statusProvider: { statusBox.value })
 
-        XCTAssertFalse(service.isReady)
+        XCTAssertFalse(service.isApproved)
         XCTAssertEqual(service.status, .requiresApproval)
 
         statusBox.value = .enabled
         service.refresh()
 
-        XCTAssertTrue(service.isReady)
+        XCTAssertTrue(service.isApproved)
         XCTAssertEqual(service.status, .enabled)
 
         statusBox.value = .notRegistered
         service.refresh()
 
-        XCTAssertFalse(service.isReady)
+        XCTAssertFalse(service.isApproved)
         XCTAssertEqual(service.status, .notRegistered)
     }
 }

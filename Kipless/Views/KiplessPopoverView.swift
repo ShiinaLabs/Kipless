@@ -26,10 +26,12 @@ enum KiplessSettingsOpener {
         KiplessSettingsWindowController.shared.show()
     }
 
+#if !KIPLESS_APP_STORE
     @MainActor
     static func refreshWindowHeight() {
         KiplessSettingsWindowController.shared.refreshHeight()
     }
+#endif
 }
 
 #if !KIPLESS_APP_STORE
@@ -474,7 +476,9 @@ private final class KiplessSettingsWindowController: NSWindowController, NSWindo
         guard let window else { return }
 
         AppActivation.begin()
+#if !KIPLESS_APP_STORE
         refreshHeight()
+#endif
 
         if !window.isVisible {
             window.center()
@@ -484,6 +488,7 @@ private final class KiplessSettingsWindowController: NSWindowController, NSWindo
         window.orderFrontRegardless()
     }
 
+#if !KIPLESS_APP_STORE
     /// Re-measures the cards and adjusts the window height while keeping its
     /// top edge anchored, so status transitions (such as Closed Lid approval
     /// removing the action button) do not leave stale empty space.
@@ -508,6 +513,8 @@ private final class KiplessSettingsWindowController: NSWindowController, NSWindo
         newFrame.origin.y = topY - newFrame.height
         window.setFrame(newFrame, display: true, animate: window.isVisible)
     }
+
+#endif
 
     func windowWillClose(_ notification: Notification) {
         AppActivation.end()

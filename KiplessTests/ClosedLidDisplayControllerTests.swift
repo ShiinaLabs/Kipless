@@ -97,6 +97,35 @@ final class ClosedLidDisplayControllerTests: XCTestCase {
         XCTAssertEqual(displaySleepTrigger.triggerCount, 0)
     }
 
+    func testQueuedLidCallbackDoesNotCrossSessions() async {
+        controller.startObserving()
+        // Enqueue a close, then restart before the MainActor processes it.
+        // Reset only the physical state: the callback for the old close
+        // was dispatched already and must not affect this observation.
+        lidObserver.emit(closed: true)
+        controller.stopObserving()
+        lidObserver.setInitialClosed(false)
+        controller.startObserving()
+
+        await flushMainActor()
+        XCTAssertTrue(sleeper.requestedDurations.isEmpty)
+
+        lidObserver.emit(closed: true)
+        await waitUntil { self.sleeper.waiterCount == 1 }
+        sleeper.releaseAll()
+        await waitUntil { self.displaySleepTrigger.triggerCount == 1 }
+        XCTAssertEqual(displaySleepTrigger.triggerCount, 1)
+    }
+
+    func testPMSetLaunchHappensBeforeTriggerReturns() {
+        var arguments: [String]?
+        let trigger = PMSetDisplaySleepTrigger { process in
+            arguments = process.arguments
+        }
+        trigger.sleepDisplayNow()
+        XCTAssertEqual(arguments, ["displaysleepnow"])
+    }
+
     func testWakeSessionManagerObservesLidOnlyDuringActiveClosedLidSession() async {
         let assertions = MockSleepAssertionManager()
         let helper = ImmediateSuccessLidOverrideClient()

@@ -32,12 +32,12 @@ enum SettingsCopy {
         String(localized: LocalizedStringResource.permissionClosedLidApprovalMessage)
     }
 
-    static var closedLidReadyTitle: String {
-        String(localized: LocalizedStringResource.permissionClosedLidReadyTitle)
+    static var closedLidApprovedTitle: String {
+        String(localized: LocalizedStringResource.permissionClosedLidApprovedTitle)
     }
 
-    static var closedLidReadyMessage: String {
-        String(localized: LocalizedStringResource.permissionClosedLidReadyMessage)
+    static var closedLidApprovedMessage: String {
+        String(localized: LocalizedStringResource.permissionClosedLidApprovedMessage)
     }
 #endif
 }
@@ -155,29 +155,30 @@ struct SettingsContentView: View {
             }
         }
         .padding(28)
+#if !KIPLESS_APP_STORE
         .onAppear { refreshServiceStatuses() }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
         ) { _ in
             refreshServiceStatuses()
         }
+#else
+        .onAppear { launchAtLogin.refresh() }
+#endif
     }
 
+#if !KIPLESS_APP_STORE
     private func refreshServiceStatuses() {
         let previousLaunchStatus = launchAtLogin.status
         launchAtLogin.refresh()
-        var statusChanged = launchAtLogin.status != previousLaunchStatus
-
-#if !KIPLESS_APP_STORE
         let previousClosedLidStatus = closedLidHelperStatus.status
         closedLidHelperStatus.refresh()
-        statusChanged = statusChanged || closedLidHelperStatus.status != previousClosedLidStatus
-#endif
-
-        if statusChanged {
+        if launchAtLogin.status != previousLaunchStatus || closedLidHelperStatus.status != previousClosedLidStatus {
             KiplessSettingsOpener.refreshWindowHeight()
         }
     }
+
+#endif
 
     private var generalSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -340,31 +341,31 @@ struct SettingsContentView: View {
 
 #if !KIPLESS_APP_STORE
     private var closedLidSection: some View {
-        let isReady = closedLidHelperStatus.isReady
+        let isApproved = closedLidHelperStatus.isApproved
 
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: isReady ? .center : .top, spacing: 12) {
-                Image(systemName: isReady ? "checkmark.shield.fill" : "lock.shield.fill")
+            HStack(alignment: isApproved ? .center : .top, spacing: 12) {
+                Image(systemName: isApproved ? "checkmark.shield.fill" : "lock.shield.fill")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isReady ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(isApproved ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
                     .frame(width: 32, height: 32)
                     .background(
-                        isReady ? Color.green.opacity(0.14) : Color.primary.opacity(0.07),
+                        isApproved ? Color.green.opacity(0.14) : Color.primary.opacity(0.07),
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                     )
 
-                VStack(alignment: .leading, spacing: isReady ? 3 : 4) {
-                    Text(isReady ? SettingsCopy.closedLidReadyTitle : SettingsCopy.closedLidApprovalTitle)
+                VStack(alignment: .leading, spacing: isApproved ? 3 : 4) {
+                    Text(isApproved ? SettingsCopy.closedLidApprovedTitle : SettingsCopy.closedLidApprovalTitle)
                         .font(.system(size: 13, weight: .medium))
 
-                    Text(isReady ? SettingsCopy.closedLidReadyMessage : SettingsCopy.closedLidApprovalMessage)
+                    Text(isApproved ? SettingsCopy.closedLidApprovedMessage : SettingsCopy.closedLidApprovalMessage)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            if !isReady {
+            if !isApproved {
                 Button(LocalizedStringResource.permissionClosedLidApprovalOpenSettings) {
                     KiplessLoginItemsOpener.openLoginItems()
                 }
